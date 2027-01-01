@@ -1,0 +1,14 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+solc = "0.8.24"
+optimizer = true
+optimizer_runs = 200
+
+# NexaPay deploys to Base Sepolia first (chain 84532). The deploy script
+# hard-reverts on any other chain id.
+[rpc_endpoints]
+base_sepolia = "https://sepolia.base.org"
