@@ -7,7 +7,6 @@ import {
   erc20Abi,
   formatUnits,
   isAddress,
-  parseUnits,
   type Address,
   type Hex,
 } from "viem";
@@ -30,7 +29,7 @@ import {
   basescanAddressUrl,
   basescanTxUrl,
 } from "@/lib/config";
-import { shortAddress } from "@/lib/invoices";
+import { parseInvoiceAmount, shortAddress } from "@/lib/invoices";
 
 const INVOICE_ID_RE = /^0x[0-9a-fA-F]{64}$/;
 
@@ -49,14 +48,13 @@ function PayInvoice() {
   const parsed = useMemo(() => {
     if (!INVOICE_ID_RE.test(invoiceId)) return null;
     if (!isAddress(merchant)) return null;
-    let amount: bigint;
-    try {
-      amount = parseUnits(amountParam, USDC_DECIMALS);
-    } catch {
-      return null;
-    }
+    const amount = parseInvoiceAmount(amountParam);
+    if (amount === null) return null;
     const expiry = Number(expiryParam);
-    if (amount <= 0n || !Number.isInteger(expiry) || expiry <= 0) return null;
+    // Invoices are created with at most 365 days to expiry; a link claiming
+    // much more than that did not come from the create page.
+    const maxExpiry = Math.floor(Date.now() / 1000) + 366 * 86_400;
+    if (!Number.isInteger(expiry) || expiry <= 0 || expiry > maxExpiry) return null;
     return {
       invoiceId: invoiceId as Hex,
       merchant: merchant as Address,
