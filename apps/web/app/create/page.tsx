@@ -2,10 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { isAddress, parseUnits, type Address } from "viem";
+import { isAddress, type Address } from "viem";
 import { useAccount } from "wagmi";
-import { USDC_DECIMALS } from "@/lib/config";
-import { invoicePayPath, makeInvoiceId, saveInvoice, type Invoice } from "@/lib/invoices";
+import {
+  invoicePayPath,
+  makeInvoiceId,
+  parseInvoiceAmount,
+  saveInvoice,
+  type Invoice,
+} from "@/lib/invoices";
 
 export default function CreatePage() {
   const { address } = useAccount();
@@ -30,15 +35,10 @@ export default function CreatePage() {
       setError("Enter a valid merchant wallet address (0x…).");
       return;
     }
-    let amountUnits: bigint;
-    try {
-      amountUnits = parseUnits(amount.trim(), USDC_DECIMALS);
-    } catch {
-      setError("Enter a valid USDC amount, e.g. 250 or 49.99.");
-      return;
-    }
-    if (amountUnits <= 0n) {
-      setError("Amount must be greater than zero.");
+    if (parseInvoiceAmount(amount) === null) {
+      setError(
+        "Enter a USDC amount greater than zero with at most 6 decimal places, e.g. 250 or 49.99.",
+      );
       return;
     }
     const days = Number(expiryDays);
