@@ -1,4 +1,4 @@
-import { keccak256, toHex, type Address, type Hex } from "viem";
+import { isAddress, keccak256, parseUnits, toHex, type Address, type Hex } from "viem";
 
 export interface Invoice {
   invoiceId: Hex;
@@ -12,6 +12,62 @@ export interface Invoice {
 }
 
 const STORAGE_KEY = "nexapay.invoices.v1";
+
+/** USDC has 6 decimals on Base Sepolia (see lib/config.ts). */
+export const MAX_AMOUNT_DECIMALS = 6;
+const AMOUNT_RE = /^(0|[1-9]\d*)(\.\d{1,6})?$/;
+const INVOICE_ID_RE = /^0x[0-9a-fA-F]{64}$/;
+
+/**
+ * Parse a human USDC amount exactly, or return null.
+ * viem's parseUnits silently truncates beyond 6 decimals
+ * (parseUnits("1.0000009", 6) === 1000000n), which would make the amount
+ * paid differ from the amount the merchant typed and the dashboard shows.
+ * Reject anything that is not a plain decimal with at most 6 places.
+ */
+export function parseInvoiceAmount(amount: string): bigint | null {
+  const trimmed = amount.trim();
+  if (!AMOUNT_RE.test(trimmed)) return null;
+  const units = parseUnits(trimmed, MAX_AMOUNT_DECIMALS);
+  return units > 0n ? units : null;
+}
+
+/** Runtime-check one stored invoice; localStorage is untrusted input. */
+export function isStoredInvoice(value: unknown): value is Invoice {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.invoiceId === "string" &&
+    INVOICE_ID_RE.test(v.invoiceId) &&
+    typeof v.merchant === "string" &&
+    isAddress(v.merchant) &&
+    typeof v.amount === "string" &&
+    parseInvoiceAmount(v.amount) !== null &&
+    typeof v.description === "string" &&
+    v.description.length <= 140 &&
+    typeof v.expiry === "number" &&
+    Number.isInteger(v.expiry) &&
+    v.expiry > 0 &&
+    typeof v.createdAt === "number" &&
+    Number.isFinite(v.createdAt) &&
+    v.createdAt > 0
+  );
+}
+
+/** Keep only well-formed invoices, de-duplicated by id (first wins). */
+export function parseStoredInvoices(value: unknown): Invoice[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: Invoice[] = [];
+  for (const item of value) {
+    if (!isStoredInvoice(item)) continue;
+    const key = item.invoiceId.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
 
 /**
  * Invoice ids are hashes of the invoice fields plus a random nonce, so two
@@ -49,8 +105,7 @@ export function loadInvoices(): Invoice[] {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as Invoice[];
-    return Array.isArray(parsed) ? parsed : [];
+    return parseStoredInvoices(JSON.parse(raw) as unknown);
   } catch {
     return [];
   }
